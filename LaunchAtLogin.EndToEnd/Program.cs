@@ -1,19 +1,12 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using System.Diagnostics;
-using System.Globalization;
 using LaunchAtLogin;
 using LaunchAtLogin.EndToEnd;
 
-const string YOUR_APP_NAME = "LaunchAtLogin.EndToEnd";
 var exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Can't tell this process's exe path.");
+var YOUR_APP_NAME = Path.GetFileNameWithoutExtension(exePath);
 var registry = new CurrentUserRegistry();
-// begin-snippet: create-startup-app
-var startupApp = new StartupApp(YOUR_APP_NAME);
-// end-snippet
 var recordedSnapshots = RecordedRegistrySnapshots.Load();
-var progressFile = Path.Combine(Path.GetTempPath(), $"{YOUR_APP_NAME}.progress.txt");
-var progress = ReadProgress();
-var shouldAcceptSnapshots = false;
 
 var acceptOption = new Option<bool>("--accept")
 {
@@ -23,93 +16,58 @@ var manualCommand = new Command("manual", "Run by a person, not launched at logi
 {
     acceptOption,
 };
+var installCommand = new Command("install", "Run by the test, in each startup entry's own exe, to add itself to startup apps.")
+{
+    Hidden = true,
+};
 var rootCommand = new RootCommand("End-to-end test of LaunchAtLogin. With no command, it assumes Windows launched it at login.")
 {
     manualCommand,
+    installCommand,
 };
-rootCommand.SetAction(_ => RunEndToEnd(wasLaunchedAtLogin: true, acceptRequested: false));
-manualCommand.SetAction(parseResult => RunEndToEnd(wasLaunchedAtLogin: false, acceptRequested: parseResult.GetValue(acceptOption)));
+rootCommand.SetAction(_ => RecordLaunchAtLogin());
+manualCommand.SetAction(parseResult => RunEndToEnd(shouldAcceptSnapshots: parseResult.GetValue(acceptOption)));
+installCommand.SetAction(_ => InstallThisStartupEntry());
 return rootCommand.Parse(args).Invoke();
 
-void RunEndToEnd(bool wasLaunchedAtLogin, bool acceptRequested)
+int RecordLaunchAtLogin()
 {
-    shouldAcceptSnapshots = ShouldAcceptSnapshots(acceptRequested);
-    try
+    var launchedEntry = StartupEntry.FindByExePath(exePath);
+    if (launchedEntry is null)
     {
-        if (progress is null)
-        {
-            StartExpectingLaunchWhileOn();
-        }
-        else if (!ExplorerStartedAfter(progress.SinceUtc))
-        {
-            StillWaitingForLogin(progress.Stage, wasLaunchedAtLogin);
-        }
-        else if (progress.Stage == Stage.ExpectingLaunchWhileOn)
-        {
-            FinishExpectingLaunchWhileOn(wasLaunchedAtLogin);
-        }
-        else
-        {
-            FinishExpectingNoLaunchWhileOff(wasLaunchedAtLogin);
-        }
-    }
-    catch (EndToEndFailureException failure)
-    {
-        Fail(failure.Message);
+        Console.Error.WriteLine("This isn't a startup entry's exe. To run the test, pass: manual");
+        return 1;
     }
 
-    Console.WriteLine("Press Enter to close.");
-    Console.ReadLine();
+    if (LoginProgress.HasLoggedInSinceStartupEntriesWereInstalled)
+    {
+        LoginProgress.RecordLaunch(launchedEntry);
+    }
+
+    return 0;
 }
 
-void StartExpectingLaunchWhileOn()
+int InstallThisStartupEntry()
 {
+    // begin-snippet: create-startup-app
+    var startupApp = new StartupApp(YOUR_APP_NAME);
+    // end-snippet
     // begin-snippet: turn-on
     startupApp.TurnOn();
     // end-snippet
-    CheckSnapshot(SnapshotName.AfterTurnOn);
-    ChangeThenCheckSnapshot(SnapshotName.AfterSettingsTurnedOff, () => FlipSwitchInSettings("off"));
-    ChangeThenCheckSnapshot(SnapshotName.AfterSettingsTurnedOn, () => FlipSwitchInSettings("on"));
-    Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true });
-    ChangeThenCheckSnapshot(SnapshotName.AfterTaskManagerTurnedOff, () => AskPerson($"In Task Manager's Startup apps, right-click {YOUR_APP_NAME} and choose Disable."));
-    ChangeThenCheckSnapshot(SnapshotName.AfterTaskManagerTurnedOn, () => AskPerson($"In Task Manager's Startup apps, right-click {YOUR_APP_NAME} and choose Enable."));
-
-    WriteProgress(Stage.ExpectingLaunchWhileOn);
-    Console.WriteLine($"""
-        Stage 1 of 2: turned on '{startupApp.Name}' as a startup app: {startupApp.Command}
-
-        Now log out and back in.
-        This program should open by itself and say PASS.
-        If it doesn't, run: dotnet run --project {YOUR_APP_NAME} -- manual
-        """);
-}
-
-void FinishExpectingLaunchWhileOn(bool launchedAtLogin)
-{
-    if (!launchedAtLogin)
+    if (StartupEntry.FindByExePath(exePath)?.SnapshotName == SnapshotName.AfterTurnOff)
     {
-        Fail("Stage 1: it didn't launch at login while turned on.");
-        return;
+        return TurnOffThenUpdate(startupApp);
     }
 
+    return 0;
+}
+
+int TurnOffThenUpdate(StartupApp startupApp)
+{
     // begin-snippet: turn-off
     startupApp.TurnOff();
     // end-snippet
-    CheckSnapshot(SnapshotName.AfterTurnOff);
-    CheckUpdaterKeepsItOff();
-    WriteProgress(Stage.ExpectingNoLaunchWhileOff);
-    Console.WriteLine($"""
-        Stage 1 PASS: launched at login while turned on.
-
-        Stage 2 of 2: turned it off, the way Task Manager does.
-        Now log out and back in again.
-        This program should NOT open by itself. After logging in, run:
-          dotnet run --project {YOUR_APP_NAME} -- manual
-        """);
-}
-
-void CheckUpdaterKeepsItOff()
-{
     // begin-snippet: add-to-startup-apps
     startupApp.AddToStartupApps(/*optional path to exe*/);
     // end-snippet
@@ -119,34 +77,159 @@ void CheckUpdaterKeepsItOff()
     // end-snippet
     if (isOn)
     {
-        throw new EndToEndFailureException("AddToStartupApps turned it back on after TurnOff.");
+        Console.Error.WriteLine("AddToStartupApps turned it back on after TurnOff.");
+        return 1;
     }
 
-    CheckSnapshot(SnapshotName.AfterTurnOff);
+    return 0;
 }
 
-void FinishExpectingNoLaunchWhileOff(bool launchedAtLogin)
+int RunEndToEnd(bool shouldAcceptSnapshots)
 {
-    if (launchedAtLogin)
+    try
     {
-        Fail("Stage 2: it launched at login while turned off.");
-        return;
+        if (LoginProgress.IsWaitingForLogin)
+        {
+            StillWaitingForLogin();
+        }
+        else if (LoginProgress.HasLoggedInSinceStartupEntriesWereInstalled)
+        {
+            CheckWhichEntriesLaunched();
+        }
+        else
+        {
+            InstallStartupEntries(shouldAcceptSnapshots);
+        }
+
+        return 0;
+    }
+    catch (EndToEndFailureException failure)
+    {
+        Cleanup();
+        Console.Error.WriteLine($"FAIL: {failure.Message}{Environment.NewLine}Removed from startup apps.");
+        return 1;
+    }
+}
+
+void InstallStartupEntries(bool shouldAcceptSnapshots)
+{
+    // Task Manager can write StartupApproved values for entries nobody touched, so keep it closed except when testing it.
+    TaskManager.WaitForPersonToClose();
+    InstallAndCheckSettingsEntries(shouldAcceptSnapshots);
+    InstallAndCheckTaskManagerEntries(shouldAcceptSnapshots);
+    TaskManager.WaitForPersonToClose();
+    InstallAndCheckEntriesWindowsHasNotChanged(shouldAcceptSnapshots);
+
+    LoginProgress.StartWaitingForLogin();
+    Console.WriteLine("""
+        Installed every startup entry.
+
+        Now log out and back in, without opening Task Manager first, then run:
+          dotnet run --project LaunchAtLogin.EndToEnd -- manual
+        """);
+}
+
+void InstallAndCheckSettingsEntries(bool shouldAcceptSnapshots)
+{
+    SnapshotName[] names = [SnapshotName.AfterSettingsTurnedOff, SnapshotName.AfterSettingsTurnedOn];
+    InstallEntries(names);
+    FlipSwitchInSettings(SnapshotName.AfterSettingsTurnedOff, "off");
+    FlipSwitchInSettings(SnapshotName.AfterSettingsTurnedOn, "off");
+    FlipSwitchInSettings(SnapshotName.AfterSettingsTurnedOn, "on");
+    CheckEntries(names, shouldAcceptSnapshots);
+}
+
+void InstallAndCheckTaskManagerEntries(bool shouldAcceptSnapshots)
+{
+    SnapshotName[] names = [SnapshotName.AfterTaskManagerTurnedOff, SnapshotName.AfterTaskManagerTurnedOn];
+    InstallEntries(names);
+    TaskManager.Open();
+    AskForChangeInTaskManager(SnapshotName.AfterTaskManagerTurnedOff, "Disable");
+    AskForChangeInTaskManager(SnapshotName.AfterTaskManagerTurnedOn, "Disable");
+    AskForChangeInTaskManager(SnapshotName.AfterTaskManagerTurnedOn, "Enable");
+    CheckEntries(names, shouldAcceptSnapshots);
+}
+
+void InstallAndCheckEntriesWindowsHasNotChanged(bool shouldAcceptSnapshots)
+{
+    SnapshotName[] names = [SnapshotName.AfterTurnOn, SnapshotName.AfterTurnOff];
+    InstallEntries(names);
+    CheckEntries(names, shouldAcceptSnapshots);
+}
+
+void InstallEntries(IEnumerable<SnapshotName> names)
+{
+    foreach (var name in names)
+    {
+        var entry = new StartupEntry(name);
+        entry.CreateExeFrom(exePath);
+        RunInstallCommand(entry);
+    }
+}
+
+void CheckEntries(IEnumerable<SnapshotName> names, bool shouldAcceptSnapshots)
+{
+    foreach (var name in names)
+    {
+        var entry = new StartupEntry(name);
+        CheckSnapshot(entry, shouldAcceptSnapshots);
+        CheckIsOn(entry);
+    }
+}
+
+void RunInstallCommand(StartupEntry entry)
+{
+    using var installProcess = Process.Start(new ProcessStartInfo(entry.ExePath, "install") { UseShellExecute = false })
+        ?? throw new EndToEndFailureException($"Couldn't start {entry.ExePath}.");
+    installProcess.WaitForExit();
+    if (installProcess.ExitCode != 0)
+    {
+        throw new EndToEndFailureException($"{entry.AppName} couldn't install itself.");
+    }
+}
+
+void CheckWhichEntriesLaunched()
+{
+    WaitForLaunchesAtLogin();
+
+    var failures = StartupEntry.All
+        .Where(entry => LoginProgress.HasLaunched(entry) != entry.ShouldLaunchAtLogin)
+        .Select(entry => $"{entry.AppName}: expected launched at login to be {entry.ShouldLaunchAtLogin}, but it was {!entry.ShouldLaunchAtLogin}.")
+        .ToList();
+    if (failures.Count > 0)
+    {
+        throw new EndToEndFailureException(string.Join(Environment.NewLine, failures));
     }
 
     Cleanup();
-    Console.WriteLine("PASS: launched at login while on, and didn't while off. Removed from startup apps.");
+    Console.WriteLine("PASS: the entries that were on launched at login, and the ones that were off didn't. Removed from startup apps.");
 }
 
-void StillWaitingForLogin(Stage stage, bool launchedAtLogin)
+void WaitForLaunchesAtLogin()
 {
-    Console.WriteLine($"""
-        Still waiting at {stage}: you haven't logged out and back in since it started.
-          Launched at login: {launchedAtLogin}
-          Command:           {startupApp.Command ?? "(missing)"}
-          IsOn:              {startupApp.IsOn}
+    Console.WriteLine("Waiting for Windows to finish launching startup apps...");
+    var stopwatch = Stopwatch.StartNew();
+    while (!HaveAllExpectedEntriesLaunched() && stopwatch.Elapsed < TimeSpan.FromMinutes(2))
+    {
+        Thread.Sleep(TimeSpan.FromMilliseconds(250));
+    }
 
-        Type 'reset' to remove it from startup apps and start over, or press Enter to keep waiting.
-        """);
+    var timeForUnexpectedLaunchesToShowUp = TimeSpan.FromSeconds(15);
+    Thread.Sleep(timeForUnexpectedLaunchesToShowUp);
+}
+
+bool HaveAllExpectedEntriesLaunched() => StartupEntry.All.Where(entry => entry.ShouldLaunchAtLogin).All(LoginProgress.HasLaunched);
+
+void StillWaitingForLogin()
+{
+    Console.WriteLine("Still waiting: you haven't logged out and back in since the startup entries were installed.");
+    foreach (var entry in StartupEntry.All)
+    {
+        var startupApp = new StartupApp(entry.AppName);
+        Console.WriteLine($"  {startupApp.Name}: IsOn: {startupApp.IsOn}, Command: {startupApp.Command ?? "(missing)"}");
+    }
+
+    Console.WriteLine("Type 'reset' to remove them from startup apps and start over, or press Enter to keep waiting.");
     if (Console.ReadLine()?.Trim() == "reset")
     {
         Cleanup();
@@ -154,51 +237,54 @@ void StillWaitingForLogin(Stage stage, bool launchedAtLogin)
     }
 }
 
-void FlipSwitchInSettings(string onOrOff)
+void FlipSwitchInSettings(SnapshotName name, string onOrOff)
 {
-    Console.WriteLine($"Turning it {onOrOff} in Settings...");
+    var entry = new StartupEntry(name);
+    Console.WriteLine($"Turning {entry.AppName} {onOrOff} in Settings...");
+    FlipSwitchOrAskPerson(entry.AppName, onOrOff);
+    WaitForIsOnToBe(onOrOff == "on", entry);
+}
+
+void FlipSwitchOrAskPerson(string appName, string onOrOff)
+{
     try
     {
-        SettingsStartupAppsPage.FlipSwitch(YOUR_APP_NAME);
+        SettingsStartupAppsPage.FlipSwitch(appName);
     }
     catch (Exception couldNotDriveSettings) when (couldNotDriveSettings is TimeoutException or InvalidOperationException or System.Runtime.InteropServices.COMException)
     {
         Console.WriteLine(couldNotDriveSettings.Message);
-        AskPerson($"In Settings > Apps > Startup, turn {YOUR_APP_NAME} {onOrOff}.");
+        Console.WriteLine($"In Settings > Apps > Startup, turn {appName} {onOrOff}.");
     }
 }
 
-void AskPerson(string instruction)
+void AskForChangeInTaskManager(SnapshotName name, string enableOrDisable)
 {
-    Console.WriteLine($"{instruction} Then press Enter.");
-    Console.ReadLine();
+    var entry = new StartupEntry(name);
+    Console.WriteLine($"In Task Manager's Startup apps, right-click {entry.AppName} and choose {enableOrDisable}.");
+    WaitForIsOnToBe(enableOrDisable == "Enable", entry);
 }
 
-void ChangeThenCheckSnapshot(SnapshotName name, Action change)
+void WaitForIsOnToBe(bool expectedIsOn, StartupEntry entry)
 {
-    var before = TakeSnapshot();
-    change();
-    WaitForRegistryToChangeFrom(before, name);
-    CheckSnapshot(name);
-}
-
-void WaitForRegistryToChangeFrom(RegistrySnapshot before, SnapshotName expectedChange)
-{
+    var startupApp = new StartupApp(entry.AppName);
+    var timeForPersonToFlipSwitch = TimeSpan.FromMinutes(5);
     var stopwatch = Stopwatch.StartNew();
-    while (TakeSnapshot() == before)
+    while (startupApp.IsOn != expectedIsOn)
     {
-        if (stopwatch.Elapsed > TimeSpan.FromSeconds(10))
+        if (stopwatch.Elapsed > timeForPersonToFlipSwitch)
         {
-            throw new EndToEndFailureException($"Expected the registry to change for {expectedChange}, but it stayed {before}.");
+            throw new EndToEndFailureException($"Expected IsOn to become {expectedIsOn} for {entry.AppName}, but the registry has {TakeSnapshot(entry)}.");
         }
 
         Thread.Sleep(TimeSpan.FromMilliseconds(250));
     }
 }
 
-void CheckSnapshot(SnapshotName name)
+void CheckSnapshot(StartupEntry entry, bool shouldAcceptSnapshots)
 {
-    var actual = TakeSnapshot();
+    var name = entry.SnapshotName;
+    var actual = TakeSnapshot(entry);
     if (shouldAcceptSnapshots)
     {
         recordedSnapshots.RecordAndSave(name, actual);
@@ -211,54 +297,26 @@ void CheckSnapshot(SnapshotName name)
     }
 }
 
-RegistrySnapshot TakeSnapshot() => RegistrySnapshot.Take(registry, YOUR_APP_NAME, exePath);
-
-void Fail(string reason)
+void CheckIsOn(StartupEntry entry)
 {
-    Cleanup();
-    Console.WriteLine($"FAIL: {reason}{Environment.NewLine}Removed from startup apps.");
+    var isOn = new StartupApp(entry.AppName).IsOn;
+    if (isOn != entry.ShouldLaunchAtLogin)
+    {
+        throw new EndToEndFailureException($"Expected IsOn to be {entry.ShouldLaunchAtLogin} for {entry.AppName}, but it was {isOn}.");
+    }
 }
+
+RegistrySnapshot TakeSnapshot(StartupEntry entry) => RegistrySnapshot.Take(registry, entry.AppName, entry.ExePath);
 
 void Cleanup()
 {
-    // begin-snippet: remove-from-startup-apps
-    startupApp.RemoveFromStartupApps();
-    // end-snippet
-    File.Delete(progressFile);
-}
-
-bool ShouldAcceptSnapshots(bool acceptRequested)
-{
-    if (progress is null)
+    foreach (var entry in StartupEntry.All)
     {
-        return acceptRequested;
+        var startupApp = new StartupApp(entry.AppName);
+        // begin-snippet: remove-from-startup-apps
+        startupApp.RemoveFromStartupApps();
+        // end-snippet
     }
 
-    return progress.ShouldAcceptSnapshots;
+    LoginProgress.Clear();
 }
-
-void WriteProgress(Stage stage) => File.WriteAllLines(progressFile, [stage.ToString(), DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), shouldAcceptSnapshots.ToString()]);
-
-Progress? ReadProgress()
-{
-    if (!File.Exists(progressFile))
-    {
-        return null;
-    }
-
-    var lines = File.ReadAllLines(progressFile);
-    return new Progress(
-        Enum.Parse<Stage>(lines[0]),
-        DateTime.Parse(lines[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-        bool.Parse(lines[2]));
-}
-
-static bool ExplorerStartedAfter(DateTime utcTime) => Process.GetProcessesByName("explorer").Any(explorer => explorer.StartTime.ToUniversalTime() > utcTime);
-
-enum Stage
-{
-    ExpectingLaunchWhileOn,
-    ExpectingNoLaunchWhileOff,
-}
-
-record Progress(Stage Stage, DateTime SinceUtc, bool ShouldAcceptSnapshots);

@@ -3,6 +3,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>Exe</OutputType>
+    <!-- Each startup entry's copy of the exe replaces this with its own name; see StartupEntry.cs. -->
+    <AssemblyTitle>LaunchAtLogin.EndToEnd (replaced in each startup entry's exe)</AssemblyTitle>
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

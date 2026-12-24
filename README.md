@@ -15,7 +15,7 @@ Create one for your app:
 ```cs
 var startupApp = new StartupApp(YOUR_APP_NAME);
 ```
-<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L10-L12' title='Snippet source file'>snippet source</a> | <a href='#snippet-create-startup-app' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L52-L54' title='Snippet source file'>snippet source</a> | <a href='#snippet-create-startup-app' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Add it to the user's startup apps, turned on:
@@ -25,7 +25,7 @@ Add it to the user's startup apps, turned on:
 ```cs
 startupApp.TurnOn();
 ```
-<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L67-L69' title='Snippet source file'>snippet source</a> | <a href='#snippet-turn-on' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L55-L57' title='Snippet source file'>snippet source</a> | <a href='#snippet-turn-on' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 In your installer or updater, add it or update its command, without undoing the user turning it off:
@@ -35,7 +35,7 @@ In your installer or updater, add it or update its command, without undoing the 
 ```cs
 startupApp.AddToStartupApps(/*optional path to exe*/);
 ```
-<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L113-L115' title='Snippet source file'>snippet source</a> | <a href='#snippet-add-to-startup-apps' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L71-L73' title='Snippet source file'>snippet source</a> | <a href='#snippet-add-to-startup-apps' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 In your settings UI, check whether it's on:
@@ -46,7 +46,7 @@ In your settings UI, check whether it's on:
 var isOn = startupApp.IsOn;
 //...
 ```
-<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L116-L119' title='Snippet source file'>snippet source</a> | <a href='#snippet-is-on' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L74-L77' title='Snippet source file'>snippet source</a> | <a href='#snippet-is-on' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Turn it off, the way Task Manager does:
@@ -56,7 +56,7 @@ Turn it off, the way Task Manager does:
 ```cs
 startupApp.TurnOff();
 ```
-<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L95-L97' title='Snippet source file'>snippet source</a> | <a href='#snippet-turn-off' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L68-L70' title='Snippet source file'>snippet source</a> | <a href='#snippet-turn-off' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Remove it entirely, for example in your uninstaller:
@@ -66,7 +66,7 @@ Remove it entirely, for example in your uninstaller:
 ```cs
 startupApp.RemoveFromStartupApps();
 ```
-<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L224-L226' title='Snippet source file'>snippet source</a> | <a href='#snippet-remove-from-startup-apps' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L291-L293' title='Snippet source file'>snippet source</a> | <a href='#snippet-remove-from-startup-apps' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### With Velopack

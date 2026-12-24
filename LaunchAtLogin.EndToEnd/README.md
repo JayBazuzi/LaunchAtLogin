@@ -1,13 +1,24 @@
 # End-to-end test
 
 The unit tests use a fake registry, so they can't prove that Windows actually launches the app at login.
-This test uses a real startup entry, by having you log out and back in twice.
+This test uses real startup entries, by having you log out and back in once.
 
-It checks three things:
+It installs one startup entry for each case, side by side:
 
-1. A startup app that's turned on launches at login.
-1. After `TurnOff()`, the way Task Manager turns an app off, it doesn't launch at login.
+| Startup entry | How it's set up | Launches at login? |
+| --- | --- | --- |
+| `AfterTurnOn` | `TurnOn()` | Yes |
+| `AfterTurnOff` | `TurnOff()`, then `AddToStartupApps()` as an updater would | No |
+| `AfterSettingsTurnedOff` | Turned off in Settings | No |
+| `AfterSettingsTurnedOn` | Turned off, then on, in Settings | Yes |
+| `AfterTaskManagerTurnedOff` | Disabled in Task Manager | No |
+| `AfterTaskManagerTurnedOn` | Disabled, then enabled, in Task Manager | Yes |
+
+For each one, it checks three things:
+
 1. The registry values that `StartupApp`, Settings, and Task Manager write match [registry-snapshots.json](registry-snapshots.json).
+1. `IsOn` is right.
+1. Windows launches it at login only if it's on.
 
 The unit tests use the same `registry-snapshots.json` recording, so the fake registry can't drift from what Windows really stores.
 
@@ -15,33 +26,32 @@ It isn't part of `build-and-test.cmd` because it needs a person to log out and b
 
 ## Running it
 
-It uses your real startup apps, under the name `LaunchAtLogin.EndToEnd`.
-It removes itself when it finishes, passes or fails.
+It uses your real startup apps, under names that start with `LaunchAtLogin.EndToEnd.`.
+It removes them when it finishes, passes or fails.
 
 1. Run `dotnet run --project LaunchAtLogin.EndToEnd -- manual`.
-   It turns itself on as a startup app.
-1. It turns itself off and on in `Settings` > `Apps` > `Startup`, using UI Automation.
-   If it can't find the switch, it asks you to flip it.
+   If Task Manager is open, it asks you to close it.
+1. It installs the `AfterSettings` entries and flips their switches in `Settings` > `Apps` > `Startup`, using UI Automation.
+   If it can't find a switch, it asks you to flip it.
 
-   ![Settings > Apps > Startup, with the LaunchAtLogin.EndToEnd switch On](settings-startup.png)
+   ![Settings > Apps > Startup, with a LaunchAtLogin.EndToEnd switch On](settings-startup.png)
 
-1. It opens Task Manager and asks you to Disable, then Enable, it in Startup apps.
+1. It installs the `AfterTaskManager` entries, opens Task Manager, and tells you which `AfterTaskManager` entry to Disable or Enable in Startup apps, three times.
+   It notices each change by itself, and gives up after five minutes.
 
-   ![Task Manager's Startup apps page, with Disable in the right-click menu for LaunchAtLogin.EndToEnd](task-manager-disable.png)
+   ![Task Manager's Startup apps page, with Disable in the right-click menu for a LaunchAtLogin.EndToEnd entry](task-manager-disable.png)
 
-1. Log out and back in.
-   It should open by itself and say `Stage 1 PASS`.
-   It then turns itself off.
-1. Log out and back in again.
-   It should *not* open by itself.
+1. Close Task Manager when it asks.
+   Then it installs the `AfterTurnOn` and `AfterTurnOff` entries.
+   They come last because Task Manager can write `StartupApproved` values for entries nobody touched.
+1. Log out and back in, without opening Task Manager first.
+   Some console windows may flash by as the entries launch.
 1. Run `dotnet run --project LaunchAtLogin.EndToEnd -- manual` again.
-   It should say `PASS`.
-
-If it doesn't open at step 2, run the command yourself to see the failure.
+   It waits for Windows to finish launching startup apps, then says `PASS`, or which entries were wrong.
 
 ## Registry snapshots
 
-After each change, it reads the app's values in the `Run` and `StartupApproved` registry keys and compares them to [registry-snapshots.json](registry-snapshots.json).
+As soon as each group of entries is set up, it reads each one's values in the `Run` and `StartupApproved` registry keys and compares them to [registry-snapshots.json](registry-snapshots.json).
 The exe path and timestamp bytes are masked, so they match from run to run.
 A mismatch fails the test.
 
@@ -53,15 +63,17 @@ Unit tests skip any snapshot that isn't recorded yet.
 
 ## How it knows what happened
 
-- **Launched at login, or by you:** the startup entry runs the exe with no arguments.
+- **Which entry launched:** a startup entry runs its exe with no arguments, so each entry has its own copy of the exe, named after it.
+  The copy's file description is changed too, so that Task Manager shows a different name for each.
+- **Launched at login, or by you:** only startup entries run with no arguments.
   That's why you always pass `manual`.
-- **Which stage it's in:** a progress file in `%TEMP%` holds the stage and when it started.
-- **Whether you've logged in since:** it checks that Explorer started after the stage did.
+- **What launched:** each entry that launches leaves a file in `%TEMP%\LaunchAtLogin.EndToEnd.progress`.
+- **Whether you've logged in since:** it checks that Explorer started after the entries were installed.
 
 ## If something goes wrong
 
-Run it with `manual` before logging out to see the current stage, the startup command, and whether it's on.
-Type `reset` there to remove it from your startup apps and start over.
+Run it with `manual` before logging out to see each entry's startup command, and whether it's on.
+Type `reset` there to remove them from your startup apps and start over.
 
-If Explorer crashes and restarts during a stage, the test may think you've logged in.
+If Explorer crashes and restarts before you log out, the test may think you've logged in.
 Reset and start again.
