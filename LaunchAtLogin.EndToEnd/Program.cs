@@ -109,6 +109,12 @@ int RunEndToEnd(bool shouldAcceptSnapshots)
         Console.Error.WriteLine($"FAIL: {failure.Message}{Environment.NewLine}Removed from startup apps.");
         return 1;
     }
+    catch
+    {
+        Cleanup();
+        Console.Error.WriteLine("FAIL: unexpected error. Removed from startup apps.");
+        throw;
+    }
 }
 
 void InstallStartupEntries(bool shouldAcceptSnapshots)
