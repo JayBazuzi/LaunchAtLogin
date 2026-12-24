@@ -7,6 +7,7 @@ var exePath = Environment.ProcessPath ?? throw new InvalidOperationException("Ca
 var YOUR_APP_NAME = Path.GetFileNameWithoutExtension(exePath);
 var registry = new CurrentUserRegistry();
 var recordedSnapshots = RecordedRegistrySnapshots.Load();
+var installOrCleanupLock = new Lock();
 
 var acceptOption = new Option<bool>("--accept")
 {
@@ -98,7 +99,7 @@ int RunEndToEnd(bool shouldAcceptSnapshots)
         }
         else
         {
-            InstallStartupEntries(shouldAcceptSnapshots);
+            InstallStartupEntriesUnlessInterrupted(shouldAcceptSnapshots);
         }
 
         return 0;
@@ -114,6 +115,31 @@ int RunEndToEnd(bool shouldAcceptSnapshots)
         Cleanup();
         Console.Error.WriteLine("FAIL: unexpected error. Removed from startup apps.");
         throw;
+    }
+}
+
+void InstallStartupEntriesUnlessInterrupted(bool shouldAcceptSnapshots)
+{
+    // Only while installing: once it's waiting for login, Ctrl+C must leave the entries in place.
+    Console.CancelKeyPress += CleanupAndExit;
+    try
+    {
+        InstallStartupEntries(shouldAcceptSnapshots);
+    }
+    finally
+    {
+        Console.CancelKeyPress -= CleanupAndExit;
+    }
+}
+
+void CleanupAndExit(object? sender, ConsoleCancelEventArgs e)
+{
+    // Exit while holding the lock, so that no more entries can be installed after cleanup.
+    lock (installOrCleanupLock)
+    {
+        Cleanup();
+        Console.Error.WriteLine("Interrupted. Removed from startup apps.");
+        Environment.Exit(1);
     }
 }
 
@@ -168,8 +194,11 @@ void InstallEntries(IEnumerable<SnapshotName> names)
     foreach (var name in names)
     {
         var entry = new StartupEntry(name);
-        entry.CreateExeFrom(exePath);
-        RunInstallCommand(entry);
+        lock (installOrCleanupLock)
+        {
+            entry.CreateExeFrom(exePath);
+            RunInstallCommand(entry);
+        }
     }
 }
 
@@ -316,13 +345,16 @@ RegistrySnapshot TakeSnapshot(StartupEntry entry) => RegistrySnapshot.Take(regis
 
 void Cleanup()
 {
-    foreach (var entry in StartupEntry.All)
+    lock (installOrCleanupLock)
     {
-        var startupApp = new StartupApp(entry.AppName);
-        // begin-snippet: remove-from-startup-apps
-        startupApp.RemoveFromStartupApps();
-        // end-snippet
-    }
+        foreach (var entry in StartupEntry.All)
+        {
+            var startupApp = new StartupApp(entry.AppName);
+            // begin-snippet: remove-from-startup-apps
+            startupApp.RemoveFromStartupApps();
+            // end-snippet
+        }
 
-    LoginProgress.Clear();
+        LoginProgress.Clear();
+    }
 }

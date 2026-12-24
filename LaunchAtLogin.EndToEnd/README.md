@@ -27,7 +27,7 @@ It isn't part of `build-and-test.cmd` because it needs a person to log out and b
 ## Running it
 
 It uses your real startup apps, under names that start with `LaunchAtLogin.EndToEnd.`.
-It removes them when it finishes, passes or fails.
+It removes them when it finishes, passes or fails, or if you press Ctrl+C while it's installing them.
 
 1. Run `dotnet run --project LaunchAtLogin.EndToEnd -- manual`.
    If Task Manager is open, it asks you to close it.
