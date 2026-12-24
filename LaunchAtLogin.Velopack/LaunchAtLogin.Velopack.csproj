@@ -5,7 +5,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PackageId>LaunchAtLogin.Velopack</PackageId>
-    <VersionPrefix>0.3.0</VersionPrefix>
     <Description>Keeps a Velopack app in Windows' startup apps across installs, updates and uninstalls, and respects the user turning it off in Task Manager.</Description>
     <PackageTags>startup;autostart;launch-at-login;run-at-login;task-manager;velopack;windows</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

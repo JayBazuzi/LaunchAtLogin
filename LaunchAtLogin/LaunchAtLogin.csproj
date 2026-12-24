@@ -5,7 +5,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PackageId>LaunchAtLogin</PackageId>
-    <VersionPrefix>0.3.0</VersionPrefix>
     <Description>Launches a Windows app at login, and respects the user turning it off in Task Manager's Startup apps.</Description>
     <PackageTags>startup;autostart;launch-at-login;run-at-login;task-manager;registry;windows</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
