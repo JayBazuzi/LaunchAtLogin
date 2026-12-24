@@ -66,7 +66,7 @@ Remove it entirely, for example in your uninstaller:
 ```cs
 startupApp.RemoveFromStartupApps();
 ```
-<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L316-L318' title='Snippet source file'>snippet source</a> | <a href='#snippet-remove-from-startup-apps' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/LaunchAtLogin.EndToEnd/Program.cs#L322-L324' title='Snippet source file'>snippet source</a> | <a href='#snippet-remove-from-startup-apps' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### With Velopack
